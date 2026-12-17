@@ -13,8 +13,8 @@
 
 # Let me know if your dataset structure differs so we can align it before integration.
 
-# from torch.utils.data import Dataset
-# from PIL import Image
+from torch.utils.data import Dataset
+from PIL import Image
 
 
 class DisasterDataset(Dataset):

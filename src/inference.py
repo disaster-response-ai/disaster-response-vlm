@@ -138,7 +138,10 @@ def load_adapted_model(checkpoint_path, device=None):
     Load adapted CLIP with trained projection heads.
     """
 
-    model = AdaptedCLIP(device=device)
+    saved = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+    residual = bool(saved.get("residual", False))
+
+    model = AdaptedCLIP(device=device, residual=residual)
 
     model, checkpoint = load_checkpoint(
         model,

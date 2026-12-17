@@ -1,0 +1,11 @@
+torch>=2.2
+torchvision
+open_clip_torch>=2.24
+numpy
+pandas
+pillow
+imagehash
+scikit-learn
+pyyaml
+matplotlib
+gradio
