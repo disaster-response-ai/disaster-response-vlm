@@ -221,3 +221,19 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project-specific exclusions
+
+# Dataset files
+data/raw/
+data/processed/
+data/test_images/
+
+# Model checkpoints
+checkpoints/*.pt
+
+# Generated results
+results/
+
+# Environment variables
+.env
