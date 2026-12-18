@@ -13,6 +13,16 @@ The project investigates how contrastive domain adaptation can improve retrieval
 - **40.58% Recall@5** for the highest-performing observed temperature configuration (0.03), versus 29.21% for frozen CLIP.
 - Interactive Gradio demo, cached image features, controlled ablations and qualitative error analysis.
 
+## Interactive Demo
+
+CrisisLens enables natural-language disaster image retrieval
+and side-by-side comparison of frozen and domain-adapted CLIP.
+
+![CrisisLens interactive retrieval demo](results/figures/crisislens_demo.png)
+
+*Example of disaster image retrieval using a natural-language
+query, comparing frozen CLIP with disaster-adapted CLIP.*
+
 ## 1. Motivation and research question
 
 Social media posts produced during disasters can contain information about damaged infrastructure, affected communities and relief operations. Searching large image collections manually is difficult, and keyword matching alone may miss relevant visual information.
