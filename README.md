@@ -69,7 +69,7 @@ Rather than fine-tuning the Transformer encoders, we train two independent proje
 For a raw CLIP feature vector $x$, the adapted embedding is
 
 $$
-z=\operatorname{normalize}\left(x+W_2\operatorname{GELU}(W_1x+b_1)+b_2\right).
+z=\mathrm{normalize}\left(x+W_2\mathrm{GELU}(W_1x+b_1)+b_2\right).
 $$
 
 The final linear layer is zero-initialized, so the initial residual model reproduces the normalized pretrained representation. Training learns a domain-specific correction instead of replacing that representation from the start.
@@ -107,7 +107,7 @@ $$
 Matching image-text pairs form the diagonal; other batch positions are treated as negatives. The symmetric InfoNCE objective averages image-to-text and text-to-image cross-entropy:
 
 $$
-\mathcal{L}=\frac{\operatorname{CE}(S,y)+\operatorname{CE}(S^\top,y)}{2},
+\mathcal{L}=\frac{\mathrm{CE}(S,y)+\mathrm{CE}(S^\top,y)}{2},
 \qquad y=(0,\ldots,N-1).
 $$
 
