@@ -364,10 +364,7 @@ disaster-response-vlm/
 
 - Social-media captions can be noisy, ambiguous or only loosely related to image content.
 - Paired-image Recall@K does not capture all semantically relevant images.
-- The seven historical disaster events are limited and imbalanced; results do not establish generalization to unseen events.
 - Domain adaptation may weaken general-purpose retrieval, especially for certain maps, satellite images and forecasting graphics.
-- The reported latency reflects local execution, not a production service benchmark.
-- Retrieved images, associated posts and locations require human verification. CrisisLens should not be used to make autonomous emergency-response decisions.
 
 Future work could include event-held-out evaluation, human relevance judgments, more robust contrastive objectives and alternative parameter-efficient adaptation methods.
 
