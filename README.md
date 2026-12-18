@@ -1,489 +1,335 @@
-# AI-Powered Disaster Response Image Retrieval Using Vision-Language Transformers
+# CrisisLens: Disaster Image Retrieval with Vision-Language Transformers
 
-## 1. Project Overview
 
-Natural disasters generate large amounts of visual information through social media, news platforms and other online sources. These images can contain valuable information about infrastructure damage, affected populations and emergency situations.
+CrisisLens is a text-to-image retrieval system for disaster-related social media. It compares frozen pretrained CLIP with a lightweight, disaster-adapted CLIP model, allowing users to search a collection of images with natural-language queries and inspect the results side by side.
 
-However, finding relevant images efficiently is challenging. Traditional image retrieval systems often rely on visual similarity or exact keyword matching, which may fail when users describe the meaning or context of an image.
+The project investigates how contrastive domain adaptation can improve retrieval without fine-tuning the full pretrained model.
 
-This project investigates the use of **Vision-Language Models (VLMs)** to improve disaster-related image retrieval.
+## Highlights
 
-We use **CLIP (Contrastive Language-Image Pre-training)**, a pretrained vision-language model that maps images and text into a shared semantic embedding space. This allows users to retrieve images using natural-language queries.
+- **1,058** held-out test images across **7** disaster events.
+- **1.05 million** trainable parameters; both pretrained Transformer encoders remain frozen.
+- **+7.06 percentage points** in mean test Recall@5 with the main residual adaptation configuration (temperature 0.07).
+- **40.58% Recall@5** for the highest-performing observed temperature configuration (0.03), versus 29.21% for frozen CLIP.
+- Interactive Gradio demo, cached image features, controlled ablations and qualitative error analysis.
 
-### Research Question
+## 1. Motivation and research question
 
-**Can lightweight contrastive adaptation of pretrained vision-language Transformers improve disaster-image retrieval over frozen pretrained representations?**
+Social media posts produced during disasters can contain information about damaged infrastructure, affected communities and relief operations. Searching large image collections manually is difficult, and keyword matching alone may miss relevant visual information.
 
-### Project Objectives
+**Research question:** Can lightweight contrastive adaptation of pretrained vision-language Transformers improve disaster-image retrieval compared with frozen pretrained CLIP?
 
-- Implement a text-to-image retrieval system for disaster-related images.
-- Establish a baseline using pretrained CLIP without additional training.
-- Adapt CLIP using lightweight contrastive learning.
-- Compare frozen and adapted representations using retrieval metrics.
-- Analyze retrieval examples and model limitations.
-- Develop an interactive demonstration.
+CrisisLens explores how natural-language search could help humanitarian analysts and disaster-response researchers locate relevant visual material. This is a research prototype, not an operational emergency decision system.
 
----
+## 2. Dataset
 
-## 2. Dataset: CrisisMMD
+We use [CrisisMMD](https://huggingface.co/datasets/QCRI/CrisisMMD), a multimodal dataset of images and social-media posts from seven natural disasters:
 
-**Status: TODO — data pipeline and dataset integration.**
+- California wildfires
+- Hurricane Harvey
+- Hurricane Irma
+- Hurricane Maria
+- Mexico earthquake
+- Iran–Iraq earthquake
+- Sri Lanka floods
 
-The project uses the CrisisMMD dataset, a multimodal collection of social-media images and associated textual information from seven natural disasters.
+The preparation pipeline selects informative image-text pairs, filters invalid samples, detects exact and near-duplicate images using SHA-256 and perceptual hashing, and merges groups sharing a tweet ID or normalized tweet text.
 
-The dataset provides image-text associations and humanitarian annotations relevant to disaster-related information retrieval.
+Groups are separated into approximately 70% training, 15% validation and 15% test (seed 42). Validation and test retain one image-text pair per group to simplify paired retrieval evaluation.
 
-Planned dataset preparation:
-- Download and inspect the dataset.
-- Identify usable image-text pairs.
-- Remove missing, corrupted or irrelevant samples.
-- Detect exact and near-duplicate images.
-- Create training, validation and test splits.
-- Preserve group-level separation to reduce data leakage.
+| Split | Image-text pairs | Groups |
+|---|---:|---:|
+| Training | 5,860 | 4,935 |
+| Validation | 1,058 | 1,058 |
+| Test | 1,058 | 1,058 |
+| **Total** | **7,976** | **7,051** |
 
-### Planned Dataset Split
+The initial selected collection contains 8,445 pairs before reducing validation and test to one pair per group. Group separation reduces leakage from detected duplicates and repeated captions; it does not guarantee that all semantically related content remains separated.
 
-| Split | Proportion | Purpose |
-|---|---:|---|
-| Training | 70% | Train projection heads |
-| Validation | 15% | Monitor performance and select checkpoints |
-| Test | 15% | Final evaluation |
+Dataset manifests and statistics: [data/splits/](data/splits/).
 
-**Implementation and final dataset statistics: TODO.**
+## 3. Model architecture
 
----
+### Frozen CLIP baseline
 
-## 3. Model Architecture
+We use OpenCLIP's `ViT-B-32-quickgelu` architecture with `openai` pretrained weights. Its Vision Transformer and text Transformer independently map images and text into a shared 512-dimensional embedding space.
 
-This section documents the implemented model architecture.
+After L2 normalization, image and text embeddings are compared by cosine similarity:
 
-### 3.1 CLIP: Shared Vision-Language Representation
+$$
+s(I,T)=\frac{z_I^\top z_T}{\lVert z_I\rVert_2\lVert z_T\rVert_2}.
+$$
 
-Our implementation uses **CLIP ViT-B/32**, a pretrained vision-language model.
+The baseline retrieves the top-ranked images without any additional training.
 
-CLIP contains two independent encoders:
+### Residual domain adaptation
 
-1. **Image Encoder:** A Vision Transformer (ViT) that processes an image and produces a numerical representation of its visual content.
-2. **Text Encoder:** A Transformer that processes a natural-language description and produces a numerical representation of its semantic meaning.
+Rather than fine-tuning the Transformer encoders, we train two independent projection heads (one for images, one for text). Each head contains `Linear(512, 512) → GELU → Linear(512, 512)`.
 
-Both encoders map their inputs into a shared embedding space.
+For a raw CLIP feature vector $x$, the adapted embedding is
 
-This allows image and text representations to be compared using cosine similarity.
+$$
+z=\operatorname{normalize}\left(x+W_2\operatorname{GELU}(W_1x+b_1)+b_2\right).
+$$
 
-Implementation details:
+The final linear layer is zero-initialized, so the initial residual model reproduces the normalized pretrained representation. Training learns a domain-specific correction instead of replacing that representation from the start.
+
+There are 1,050,624 trainable parameters across the two heads. The pretrained CLIP encoders remain frozen.
+
+```mermaid
+flowchart LR
+    I[Disaster image] --> IE[Frozen CLIP image Transformer]
+    T[Text query] --> TE[Frozen CLIP text Transformer]
+    IE --> IF[Raw image features]
+    TE --> TF[Raw text features]
+    IF --> IB[L2 normalization]
+    TF --> TB[L2 normalization]
+    IB --> B[Frozen cosine similarity]
+    TB --> B
+    IF --> IA[Residual image head + normalization]
+    TF --> TA[Residual text head + normalization]
+    IA --> A[Adapted cosine similarity]
+    TA --> A
+    B --> R[Side-by-side top-K results]
+    A --> R
+```
+
+A non-residual MLP configuration is also evaluated as an architectural ablation.
+
+### Contrastive learning objective
+
+For a batch of $N$ paired examples, normalized image and text embeddings define the similarity matrix
+
+$$
+S_{ij}=\frac{(z_i^I)^\top z_j^T}{\tau}.
+$$
+
+Matching image-text pairs form the diagonal; other batch positions are treated as negatives. The symmetric InfoNCE objective averages image-to-text and text-to-image cross-entropy:
+
+$$
+\mathcal{L}=\frac{\operatorname{CE}(S,y)+\operatorname{CE}(S^\top,y)}{2},
+\qquad y=(0,\ldots,N-1).
+$$
+
+This encourages matching pairs to have higher similarity than in-batch negatives.
+
+## 4. Training and experimental protocol
+
+Since the CLIP encoders are frozen and the pipeline does not use stochastic image augmentation, raw CLIP features can be computed once and reused for all projection-head experiments.
 
 | Parameter | Value |
 |---|---|
-| Library | OpenCLIP |
-| Architecture | `ViT-B-32-quickgelu` |
-| Pretrained weights | `openai` |
-| Embedding dimension | 512 |
-| Image preprocessing | OpenCLIP preprocessing |
-| Device | Apple MPS when available, otherwise CPU |
-
-### 3.2 Baseline: Frozen CLIP
-
-The baseline uses pretrained CLIP without additional training.
-
-The retrieval process is:
-
-1. Encode images using the pretrained image encoder.
-2. Encode text queries using the pretrained text encoder.
-3. Normalize both embeddings.
-4. Calculate cosine similarity.
-5. Rank images according to their similarity with the query.
-
-The similarity is calculated as:
-
-\[
-s(I,T)=\frac{z_I\cdot z_T}
-{\|z_I\|\|z_T\|}
-\]
-
-where:
-- \(I\) represents an image.
-- \(T\) represents a text query.
-- \(z_I\) is the image embedding.
-- \(z_T\) is the text embedding.
-
-**No pretrained model parameters are updated in the baseline.**
-
-Implemented in: `src/models/clip_model.py`
-
-### 3.3 Adapted CLIP: Lightweight Contrastive Adaptation
-
-The adapted model introduces two trainable projection heads while keeping the original CLIP encoders frozen.
-
-The architecture consists of:
-
-- Frozen CLIP image encoder.
-- Frozen CLIP text encoder.
-- Trainable image projection head.
-- Trainable text projection head.
-
-Each projection head is a two-layer MLP:
-
-\[
-\text{Linear}(512,512)
-\rightarrow \text{GELU}
-\rightarrow \text{Linear}(512,512)
-\]
-
-The two projection heads are independent.
-
-They transform the original CLIP representations into adapted embeddings of dimension 512.
-
-The resulting embeddings are L2-normalized before similarity computation.
-
-**Why use projection heads?**
-
-This approach allows the model to learn task-specific representations for disaster-related retrieval without fine-tuning the entire pretrained CLIP model.
-
-It reduces the number of trainable parameters and computational requirements while preserving the original encoders.
-
-Implemented in: `src/models/adapted_clip.py`
-
----
-
-## 4. Contrastive Learning
-
-The adapted model uses a symmetric version of the **InfoNCE contrastive loss**.
-
-The objective is to bring matching image-text pairs closer together in the embedding space while pushing non-matching pairs apart.
-
-For a batch of \(N\) image-text pairs, the similarity matrix is:
-
-\[
-S_{ij}=\frac{z_i^I\cdot z_j^T}{\tau}
-\]
-
-where:
-- \(z_i^I\) is the normalized image embedding.
-- \(z_j^T\) is the normalized text embedding.
-- \(\tau\) is the temperature parameter.
-
-The diagonal elements represent matching image-text pairs. The other elements represent in-batch negative pairs.
-
-The loss is calculated in both directions.
-
-**Image-to-text:**
-
-\[
-\mathcal{L}_{I\rightarrow T}=CE(S,y)
-\]
-
-**Text-to-image:**
-
-\[
-\mathcal{L}_{T\rightarrow I}=CE(S^\top,y)
-\]
-
-The final objective is:
-
-\[
-\mathcal{L}=
-\frac{
-\mathcal{L}_{I\rightarrow T}
-+
-\mathcal{L}_{T\rightarrow I}
-}{2}
-\]
-
-Here, \(CE\) represents cross-entropy loss and \(y\) contains the matching diagonal indices.
-
-This encourages the model to retrieve the correct text from an image and the correct image from a text query.
-
-Implemented in: `src/models/loss.py`
-
-### Temperature Experiments
-
-The configuration defines three planned temperature values:
-
-| Experiment | Temperature |
-|---|---:|
-| 1 | 0.03 |
-| 2 | 0.07 |
-| 3 | 0.10 |
-
-The default training temperature is 0.07.
-
-**Temperature ablation experiments: TODO.**
-
----
-
-## 5. Training Pipeline
-
-### 5.1 Training Configuration
-
-The current training configuration is stored in `configs/config.yaml`.
-
-| Parameter | Value |
-|---|---:|
-| Backbone | CLIP ViT-B/32 |
-| Embedding dimension | 512 |
-| Projection dimension | 512 |
-| Trainable components | Projection heads only |
-| Batch size | 32 |
+| Backbone | OpenCLIP ViT-B/32 (OpenAI weights) |
+| Embedding / projection dimension | 512 |
+| Trainable components | Two projection heads |
 | Optimizer | AdamW |
 | Learning rate | 0.0001 |
 | Weight decay | 0.01 |
+| Batch size | 32 |
 | Maximum epochs | 10 |
 | Early stopping patience | 3 |
-| Default temperature | 0.07 |
-| Loss | Symmetric InfoNCE |
+| Main temperature | 0.07 |
+| Temperature ablation | 0.03, 0.07, 0.10 |
+| Training-group fractions | 25%, 50%, 100% |
+| Random seeds | 42, 43, 44 |
+| Checkpoint selection | Validation Recall@5 |
 
-### 5.2 Training Procedure
+Adapted configurations are trained independently for each seed. The best epoch is selected on validation Recall@5, then evaluated on the common held-out test set. Subsampling for the data-size ablation uses whole training groups, not individual rows.
 
-For every training batch:
+Configuration: [configs/config.yaml](configs/config.yaml). Experiment runner: [scripts/run_experiments.py](scripts/run_experiments.py).
 
-1. Load images and corresponding text descriptions.
-2. Encode images using the frozen CLIP image encoder.
-3. Encode text using the frozen CLIP text encoder.
-4. Pass both representations through their respective projection heads.
-5. Normalize the resulting embeddings.
-6. Calculate symmetric InfoNCE loss.
-7. Backpropagate the loss through the projection heads.
-8. Update projection-head parameters using AdamW.
+## 5. Experimental results
 
-The pretrained CLIP encoders remain frozen throughout training.
+### Text-to-image retrieval
 
-### 5.3 Validation and Checkpoint Selection
+Recall@K measures the percentage of queries for which the paired ground-truth image appears among the top K retrieved images. All configurations use the same test collection of 1,058 image-text pairs.
 
-After each epoch, the model is evaluated on the validation dataset.
+Values are percentages (mean ± sample standard deviation over three seeds for adapted models). The frozen baseline is evaluated once.
 
-The training loop monitors Recall@1, Recall@5 and Recall@10.
+| Model | Temperature | Training-group fraction | Recall@1 | Recall@5 | Recall@10 |
+|---|---:|---:|---:|---:|---:|
+| Frozen CLIP | — | — | 15.03 | 29.21 | 38.00 |
+| Non-residual MLP | 0.07 | 100% | 8.92 ± 0.43 | 25.43 ± 0.53 | 36.55 ± 0.24 |
+| Residual — main | 0.07 | 100% | 17.71 ± 0.63 | 36.26 ± 0.89 | 46.44 ± 0.96 |
+| Residual | 0.03 | 100% | **22.27 ± 0.30** | **40.58 ± 0.71** | **49.62 ± 0.28** |
+| Residual | 0.10 | 100% | 15.28 ± 0.58 | 32.23 ± 0.25 | 42.85 ± 0.76 |
+| Residual | 0.07 | 25% | 18.18 ± 0.97 | 34.66 ± 0.38 | 43.48 ± 0.65 |
+| Residual | 0.07 | 50% | 17.71 ± 0.30 | 34.88 ± 0.16 | 45.27 ± 0.19 |
 
-The best checkpoint is selected using validation Recall@5.
+The main residual model improves mean Recall@5 by **7.06 percentage points** (computed from unrounded results). The non-residual MLP performs worse than frozen CLIP on all three metrics, supporting the importance of residual connections in this setting.
 
-Early stopping is triggered when Recall@5 does not improve for three consecutive epochs.
+The temperature of 0.03 produces the highest observed mean test recall among the configurations evaluated. This is an exploratory ablation result on the shared test set, not an independently validated estimate after selecting the best temperature. The interactive demo uses the main configuration (temperature 0.07, seed 42).
 
-The checkpoint stores:
-- Image projection-head weights.
-- Text projection-head weights.
-- Optimizer state.
-- Training epoch.
-- Training loss.
-- Validation Recall@5.
+### Ablation studies
 
-After training, the best checkpoint is restored.
-
-The test dataset is not used for model selection.
-
-Implemented in: `src/train.py` and `src/models/checkpoint.py`
-
----
-
-## 6. Inference and Retrieval
-
-The inference module supports both the frozen baseline and the adapted model.
-
-### Image Indexing
-
-Instead of encoding every image for every query, the system can compute image embeddings in advance.
-
-`build_image_index()`:
-- Takes a collection of image paths.
-- Loads and preprocesses images.
-- Encodes them in batches.
-- Stores their embeddings and corresponding paths.
-
-### Text-to-Image Retrieval
-
-`retrieve_images()`:
-1. Receives a natural-language query.
-2. Encodes the query using the model's text encoder.
-3. Applies the text projection head when using the adapted model.
-4. Computes similarity against the precomputed image embeddings.
-5. Ranks images by similarity.
-6. Returns the top K results with their similarity scores.
-
-### Main Inference Functions
-
-| Function | Purpose |
+| Temperature | Training-data size |
 |---|---|
-| `build_image_index()` | Creates image embeddings |
-| `retrieve_images()` | Retrieves images for a text query |
-| `load_adapted_model()` | Loads the adapted model and checkpoint |
+| ![Temperature ablation](results/figures/temperature_ablation.png) | ![Training data size ablation](results/figures/data_size_ablation.png) |
 
-Implemented in: `src/inference.py`
+Lowering the temperature to 0.03 improves all three recall metrics in these experiments. Increasing the training-group fraction from 25% to 100% improves Recall@5 and Recall@10, but does not produce a monotonic improvement in Recall@1.
 
----
+Complete results: [results.csv](results/metrics/results.csv) · [training history](results/metrics/training_history.json).
 
-## 7. Evaluation
+## 6. Qualitative analysis
 
-**Status: TODO — final evaluation on CrisisMMD.**
+Comparing the ground-truth image ranks of frozen CLIP and the main adapted checkpoint (seed 42) gives:
 
-The project will compare:
+| Top-5 outcome | Test queries |
+|---|---:|
+| Ground truth enters top 5 after adaptation | 146 |
+| Ground truth leaves top 5 after adaptation | 68 |
+| Both models retrieve the ground truth in top 5 | 241 |
+| Both models miss the ground truth in top 5 | 603 |
+| **Total** | **1,058** |
 
-- Frozen pretrained CLIP.
-- Adapted CLIP with trained projection heads.
+Example improvements include an evacuation-related post whose paired image moves from rank 269 to rank 1, and a water-access-related post whose paired image moves from rank 215 to rank 4.
 
-Both models will be evaluated on the same held-out test set.
+Failure examples include storm imagery and forecasting graphics whose ranks worsen from 4 to 162 and from 3 to 97.
 
-Planned metrics:
+![Qualitative retrieval examples](results/figures/qualitative_examples.png)
 
-- **Recall@1:** Correct image appears first.
-- **Recall@5:** Correct image appears among the five highest-ranked results.
-- **Recall@10:** Correct image appears among the ten highest-ranked results.
+These selected examples illustrate potential strengths and failure modes; they are not a representative random sample. An image other than the paired ground truth may still be semantically relevant.
 
-Additional planned analysis:
-- Qualitative retrieval examples.
-- Relevant and irrelevant retrieved images.
-- Comparison of baseline and adapted results.
-- Temperature ablation.
-- Training-data-size ablation.
-- Error analysis.
+Per-query results: [test_rankings.csv](results/qualitative/test_rankings.csv).
 
-Final results, plots and conclusions: **TODO.**
+## 7. Interactive application
 
----
+The Gradio application provides four tabs:
 
-## 8. Interactive Demonstration
+| Tab | Functionality |
+|---|---|
+| Image Search | Natural-language queries, configurable top-K and side-by-side frozen/adapted results with original captions, event names and similarity scores |
+| Experimental Results | Recall@K comparisons, per-configuration metrics and ablation figures |
+| Qualitative Analysis | Top-5 success/failure counts and selected retrieval examples |
+| About | Research objective, architectures, dataset and limitations |
 
-**Status: TODO.**
+Example queries:
 
-Planned application: Gradio-based text-to-image retrieval interface.
+- Flooded streets with submerged vehicles
+- Collapsed buildings after an earthquake
+- Wildfires destroying residential areas
+- Emergency relief supplies
 
-The application should allow users to:
-1. Enter a natural-language disaster-related query.
-2. Select the retrieval model.
-3. Retrieve the most relevant images.
-4. View ranked images and similarity scores.
+### Efficient inference
 
-Application implementation: `app/gradio_app.py`
+Both retrieval methods share a single pretrained CLIP backbone. Raw image features are encoded once and cached persistently. Normalized baseline embeddings and adapted embeddings form two searchable indexes. At query time, the text is encoded once and used to rank images in both spaces.
 
----
+The interface reports query latency, the device and the number of indexed images. Query latency excludes initial model loading and index construction. Cosine similarity is a ranking score, not a calibrated probability; absolute similarity scores from the two embedding spaces are not directly comparable.
 
-## 9. Project Structure
+Application: [app/gradio_app.py](app/gradio_app.py) · Retrieval engine: [src/retrieval_engine.py](src/retrieval_engine.py).
+
+## 8. Installation and usage
+
+Run all commands from the repository root.
+
+```bash
+git clone https://github.com/disaster-response-ai/disaster-response-vlm.git
+cd disaster-response-vlm
+python -m venv .venv
+```
+
+Activate the environment:
+
+**Windows (PowerShell)**
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+**macOS / Linux**
+
+```bash
+source .venv/bin/activate
+```
+
+Install dependencies (the Hugging Face downloader also requires `datasets`):
+
+```bash
+python -m pip install -r requirements.txt
+python -m pip install datasets
+```
+
+### Run the demo with existing results
+
+Download the dataset:
+
+```bash
+python scripts/download_crisismmd_hf.py
+```
+
+Keep the repository's existing split manifests under `data/splits/` so that the images match the published metrics and checkpoint. The image paths in `data/splits/test.csv` must resolve to local files. The expected raw-data directory is `data/raw/CrisisMMD_v2.0/`. If necessary, obtain the dataset from the source above and arrange the files in the expected directory structure.
+
+The demo requires the main checkpoint at `checkpoints/best_model.pt` and the saved result files under `results/`. If these are not included in the repository checkout, obtain the checkpoint from the project team or regenerate the experimental artifacts using the steps below. The qualitative examples figure is optional for launching the app.
+
+```bash
+python app/gradio_app.py
+```
+
+Open [http://127.0.0.1:7860](http://127.0.0.1:7860).
+
+The first launch may download pretrained weights and build the image-feature cache. Subsequent launches can reuse the saved cache. No retraining is necessary when the main checkpoint and experiment artifacts are available.
+
+### Reproduce the experiments
+
+After obtaining the full dataset, either use the committed split manifests for the published experiments, or regenerate splits explicitly for a new preprocessing run:
+
+```bash
+python scripts/prepare_data.py --raw_dir data/raw/CrisisMMD_v2.0
+```
+
+Then cache the frozen CLIP features and train/evaluate the projection heads:
+
+```bash
+python scripts/cache_features.py
+python scripts/run_experiments.py --seeds 42 43 44
+python scripts/qualitative_analysis.py
+```
+
+The feature-caching and experiment scripts support CUDA, Apple MPS and CPU. The generated outputs include the selected main checkpoint, experiment-level metrics, training histories, ablation figures and paired-image rankings. If regenerated manifests differ from the committed manifests (for example due to unavailable source images), results may differ from the published table.
+
+## 9. Repository structure
 
 ```text
 disaster-response-vlm/
-│
-├── data/
-│   ├── raw/
-│   ├── processed/
-│   ├── splits/
-│   └── test_images/
-│
-├── src/
-│   ├── models/
-│   │   ├── __init__.py
-│   │   ├── clip_model.py
-│   │   ├── adapted_clip.py
-│   │   ├── loss.py
-│   │   └── checkpoint.py
-│   │
-│   ├── data/
-│   │   ├── __init__.py
-│   │   ├── dataset.py
-│   │   ├── splitting.py
-│   │   ├── duplicates.py
-│   │   └── cleaning.py
-│   │
-│   ├── evaluation/
-│   │   └── metrics.py
-│   │
-│   ├── inference.py
-│   └── train.py
-│
 ├── app/
 │   └── gradio_app.py
-│
 ├── configs/
 │   └── config.yaml
-│
-├── checkpoints/
+├── data/
+│   ├── splits/                 # Published manifests and statistics
+│   ├── raw/                    # Local dataset (gitignored)
+│   └── features/               # Cached training features (gitignored)
+├── scripts/
+│   ├── download_crisismmd_hf.py
+│   ├── prepare_data.py
+│   ├── cache_features.py
+│   ├── run_experiments.py
+│   └── qualitative_analysis.py
+├── src/
+│   ├── data/                   # Dataset, cleaning and duplicate grouping
+│   ├── models/                 # CLIP, residual heads, loss, checkpointing
+│   ├── evaluation/             # Retrieval metrics
+│   ├── inference.py
+│   ├── retrieval_engine.py
+│   └── train.py
+├── checkpoints/                # Trained heads / checkpoints
 ├── results/
 │   ├── figures/
-│   └── metrics/
-│
-├── notebooks/
+│   ├── metrics/
+│   └── qualitative/
+├── docs/
 ├── requirements.txt
 └── README.md
 ```
 
----
+## 10. Limitations and future work
 
-## 10. Installation
+- Social-media captions can be noisy, ambiguous or only loosely related to image content.
+- Paired-image Recall@K does not capture all semantically relevant images.
+- The seven historical disaster events are limited and imbalanced; results do not establish generalization to unseen events.
+- Domain adaptation may weaken general-purpose retrieval, especially for certain maps, satellite images and forecasting graphics.
+- The reported latency reflects local execution, not a production service benchmark.
+- Retrieved images, associated posts and locations require human verification. CrisisLens should not be used to make autonomous emergency-response decisions.
 
-### Clone the Repository
+Future work could include event-held-out evaluation, human relevance judgments, more robust contrastive objectives and alternative parameter-efficient adaptation methods.
 
-```bash
-git clone https://github.com/disaster-response-ai/disaster-response-vlm.git
-
-cd disaster-response-vlm
-```
-
-### Create a Virtual Environment
-
-```bash
-python -m venv .venv
-
-source .venv/bin/activate
-```
-
-### Install Dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
-The implementation automatically uses Apple Silicon MPS when available and otherwise falls back to CPU.
-
----
-
-## 11. Current Implementation and Tests
-
-The model and training components have been tested independently using synthetic data.
-
-| Component | Verification |
-|---|---|
-| Frozen CLIP | Image and text encoding |
-| Adapted CLIP | Projection-head gradient flow |
-| Frozen encoders | Confirmed that CLIP parameters remain frozen |
-| InfoNCE loss | Loss calculation and gradient propagation |
-| Checkpointing | Saving and restoring projection-head weights |
-| Retrieval metrics | Synthetic Recall@K calculation |
-| Inference | Baseline and adapted inference functions |
-| Training | Synthetic end-to-end training loop |
-| Configuration | YAML loading and training imports |
-
-### Synthetic Training Test
-
-The complete training loop was executed using a small synthetic dataset.
-
-It successfully demonstrated:
-- Forward and backward propagation.
-- Projection-head optimization.
-- Validation metric calculation.
-- Checkpoint saving.
-- Early stopping.
-- Restoration of the best checkpoint.
-
-**Important:** These synthetic tests verify software functionality only. Their retrieval metrics are not representative of performance on CrisisMMD.
-
-Real-dataset training and evaluation remain necessary before drawing conclusions about the research question.
-
----
-
-## 12. Limitations and Intended Use
-
-CLIP is pretrained on general image-text data and may not fully understand disaster-specific terminology or context.
-
-Keeping the encoders frozen limits how much the original representations can adapt.
-
-Retrieval quality also depends on the quality of the image-text associations in the dataset.
-
-The system is intended as a research prototype for visual information retrieval.
-
-It is not an autonomous emergency response system. Retrieved images require human interpretation and verification and should not be used to make automated emergency decisions.
-
----
-
-## 13. Repository
-
-**GitHub:** https://github.com/disaster-response-ai/disaster-response-vlm
-
-**Project:** AI-Powered Disaster Response Image Retrieval Using Vision-Language Transformers
-
-**Research focus:** Lightweight contrastive adaptation of pretrained vision-language Transformers for disaster-image retrieval.
