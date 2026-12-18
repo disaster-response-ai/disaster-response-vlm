@@ -21,6 +21,7 @@ def save_checkpoint(
         "image_projection": model.image_projection.state_dict(),
         "text_projection": model.text_projection.state_dict(),
         "optimizer": optimizer.state_dict(),
+        "residual": bool(getattr(model, "residual", False)),
     }
 
     torch.save(checkpoint, path)

@@ -5,9 +5,32 @@ import torch.nn.functional as F
 import open_clip
 
 
+def make_head(projection_dim=512, residual=False):
+    """Two-layer MLP head: Linear -> GELU -> Linear."""
+    head = nn.Sequential(
+        nn.Linear(512, 512),
+        nn.GELU(),
+        nn.Linear(512, projection_dim)
+    )
+    if residual:
+        # Zero-init the last layer so the head starts as the identity
+        # (output = CLIP embedding): training begins at the frozen
+        # baseline and only learns a correction on top of it.
+        nn.init.zeros_(head[2].weight)
+        nn.init.zeros_(head[2].bias)
+    return head
+
+
+def apply_head(head, features, residual):
+    projected = head(features)
+    if residual:
+        projected = features + projected
+    return F.normalize(projected, dim=-1)
+
+
 class AdaptedCLIP(nn.Module):
 
-    def __init__(self, device=None, projection_dim=512):
+    def __init__(self, device=None, projection_dim=512, residual=False):
 
         super().__init__()
 
@@ -15,6 +38,7 @@ class AdaptedCLIP(nn.Module):
             "mps" if torch.backends.mps.is_available()
             else "cpu"
         )
+        self.residual = residual
 
         # Load pretrained CLIP
         self.clip, _, self.preprocess = (
@@ -36,27 +60,14 @@ class AdaptedCLIP(nn.Module):
 
         self.clip.eval()
 
-        # Trainable image projection head
-        self.image_projection = nn.Sequential(
-            nn.Linear(512, 512),
-            nn.GELU(),
-            nn.Linear(512, projection_dim)
-        )
+        # Trainable projection heads (residual: identity at start)
+        self.image_projection = make_head(
+            projection_dim, residual
+        ).to(self.device_name)
 
-        # Trainable text projection head
-        self.text_projection = nn.Sequential(
-            nn.Linear(512, 512),
-            nn.GELU(),
-            nn.Linear(512, projection_dim)
-        )
-
-        self.image_projection = self.image_projection.to(
-            self.device_name
-        )
-
-        self.text_projection = self.text_projection.to(
-            self.device_name
-        )
+        self.text_projection = make_head(
+            projection_dim, residual
+        ).to(self.device_name)
 
         self.eval()
 
@@ -67,9 +78,7 @@ class AdaptedCLIP(nn.Module):
                 images.to(self.device_name)
             )
 
-        projected = self.image_projection(features)
-
-        return F.normalize(projected, dim=-1)
+        return apply_head(self.image_projection, features, self.residual)
 
     def encode_text(self, texts):
 
@@ -78,9 +87,7 @@ class AdaptedCLIP(nn.Module):
         with torch.no_grad():
             features = self.clip.encode_text(tokens)
 
-        projected = self.text_projection(features)
-
-        return F.normalize(projected, dim=-1)
+        return apply_head(self.text_projection, features, self.residual)
 
     def forward(self, images, texts):
 
@@ -93,5 +100,3 @@ class AdaptedCLIP(nn.Module):
         super().train(mode)
         self.clip.eval()
         return self
-
-  

@@ -1,0 +1,42 @@
+{
+  "loaded_pairs": 8445,
+  "after_cleaning": 8445,
+  "image_groups": 7833,
+  "images_in_duplicate_groups": 1035,
+  "final_groups": 7051,
+  "train_pairs": 5860,
+  "train_groups": 4935,
+  "val_pairs_before_one_per_group": 1256,
+  "test_pairs_before_one_per_group": 1329,
+  "val_pairs": 1058,
+  "test_pairs": 1058,
+  "events": {
+    "train": {
+      "hurricane_harvey": 1575,
+      "hurricane_irma": 1402,
+      "hurricane_maria": 1241,
+      "california_wildfires": 616,
+      "mexico_earthquake": 591,
+      "iraq_iran_earthquake": 279,
+      "srilanka_floods": 156
+    },
+    "val": {
+      "hurricane_harvey": 281,
+      "hurricane_irma": 264,
+      "hurricane_maria": 210,
+      "california_wildfires": 138,
+      "mexico_earthquake": 88,
+      "iraq_iran_earthquake": 49,
+      "srilanka_floods": 28
+    },
+    "test": {
+      "hurricane_harvey": 312,
+      "hurricane_irma": 232,
+      "hurricane_maria": 230,
+      "california_wildfires": 121,
+      "mexico_earthquake": 96,
+      "iraq_iran_earthquake": 43,
+      "srilanka_floods": 24
+    }
+  }
+}
