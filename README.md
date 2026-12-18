@@ -106,6 +106,34 @@ flowchart LR
 
 A non-residual MLP configuration is also evaluated as an architectural ablation.
 
+
+#### Residual vs. Non-residual Projection Heads
+
+```mermaid
+flowchart TD
+    subgraph A["Non-residual projection"]
+        A1["Frozen CLIP embedding"] --> A2["Trainable MLP"]
+        A2 --> A3["L2 normalization"]
+        A3 --> A4["Adapted embedding"]
+    end
+
+    subgraph B["Residual projection"]
+        B1["Frozen CLIP embedding"] --> B2["Trainable MLP"]
+        B2 --> B3(("+"))
+        B1 -->|Skip connection| B3
+        B3 --> B4["L2 normalization"]
+        B4 --> B5["Adapted embedding"]
+    end
+
+    style A2 fill:#fff3cd,stroke:#d97706,color:#333
+    style B2 fill:#fff3cd,stroke:#d97706,color:#333
+    style B3 fill:#dcfce7,stroke:#16a34a,color:#333
+    style B5 fill:#dcfce7,stroke:#16a34a,color:#333
+```
+
+The residual connection preserves the pretrained representation
+while learning a domain-specific correction.
+
 ### Contrastive learning objective
 
 For a batch of $N$ paired examples, normalized image and text embeddings define the similarity matrix
