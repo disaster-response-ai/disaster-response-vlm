@@ -131,7 +131,7 @@ flowchart TD
     style B5 fill:#dcfce7,stroke:#16a34a,color:#333
 ```
 
-The residual connection preserves the pretrained representation
+The residual connection retains a direct path from the pretrained representation
 while learning a domain-specific correction.
 
 ### Contrastive learning objective
@@ -230,6 +230,33 @@ These selected examples illustrate potential strengths and failure modes; they a
 
 Per-query results: [test_rankings.csv](results/qualitative/test_rankings.csv).
 
+### Key findings and discussion
+
+#### Where adaptation helps
+
+- **Humanitarian response:** In selected examples involving evacuation and water access, the adapted model substantially improves the rank of the paired image. This suggests that adaptation can strengthen alignment between crisis-specific terminology and visual content.
+- **Residual architecture:** The residual model outperforms the non-residual MLP across all three recall metrics at temperature 0.07 with the full training split. Starting from the pretrained representation and learning a correction is more effective in this experimental setting.
+- **Overall improvement:** For the main checkpoint (seed 42), 146 queries enter the top 5 after adaptation, while 68 leave it: a net gain of 78 successful queries out of 1,058. Across three seeds, the main configuration improves mean Recall@5 by 7.06 percentage points.
+
+#### Where adaptation struggles
+
+- **Satellite imagery and forecasting graphics:** The frozen model performs better in the selected failure examples, suggesting a possible trade-off between disaster-specific specialization and general-purpose visual retrieval.
+- **Persistent retrieval failures:** Both models miss the paired image in the top 5 for 603 queries. Noisy or ambiguous social-media captions, limited domain coverage and the use of a single paired image as ground truth may contribute to this result.
+
+#### Potential explanations and proposed improvements
+
+| Observed or potential limitation | Possible explanation | Proposed improvement |
+|---|---|---|
+| Lower ranks for some satellite images, maps and forecasts | Training may favor other visual content types | Analyze performance by visual category and diversify or rebalance training examples |
+| Some queries worsen after adaptation | Learned corrections may alter useful pretrained relationships | Add embedding-preservation regularization or use rank fusion between frozen and adapted models |
+| Weak image-text alignment | Social-media captions may describe an event rather than the visible scene | Improve caption cleaning and filter weakly aligned training pairs |
+| Semantically related examples treated as negatives | Standard InfoNCE treats other batch positions as negatives, including potentially related pairs | Investigate group-aware or multi-positive contrastive learning |
+| Single paired-image ground truth | Several images may be relevant to the same query | Collect human relevance judgments and evaluate multi-relevance retrieval metrics |
+
+These explanations are hypotheses motivated by the observed results, not established causal findings. The selected qualitative examples do not establish performance across entire visual categories. The proposed improvements have not been implemented or evaluated in this project.
+
+Overall, residual adaptation provides a measurable average retrieval improvement, but its benefits are not uniform. A useful next step is to investigate how domain-specific retrieval gains can be retained without sacrificing general-purpose visual capabilities.
+
 ## 7. Interactive application
 
 The Gradio application provides four tabs:
@@ -280,19 +307,19 @@ Activate the environment:
 source .venv/bin/activate
 ```
 
-Install dependencies (the Hugging Face downloader also requires `datasets`):
+Install dependencies (including the Hugging Face dataset download tools):
 
 ```bash
 python -m pip install -r requirements.txt
-python -m pip install datasets
+python -m pip install datasets huggingface_hub
 ```
 
 ### Run the demo with existing results
 
-Download the dataset:
+Download the images referenced by the published test split:
 
 ```bash
-python scripts/download_crisismmd_hf.py
+python scripts/download_test_images.py
 ```
 
 Keep the repository's existing split manifests under `data/splits/` so that the images match the published metrics and checkpoint. The image paths in `data/splits/test.csv` must resolve to local files. The expected raw-data directory is `data/raw/CrisisMMD_v2.0/`. If necessary, obtain the dataset from the source above and arrange the files in the expected directory structure.
@@ -307,9 +334,15 @@ Open [http://127.0.0.1:7860](http://127.0.0.1:7860).
 
 The first launch may download pretrained weights and build the image-feature cache. Subsequent launches can reuse the saved cache. No retraining is necessary when the main checkpoint and experiment artifacts are available.
 
+To compare live inference with the saved baseline and main seed-42 results, run:
+
+```bash
+python scripts/verify_inference.py
+```
+
 ### Reproduce the experiments
 
-After obtaining the full dataset, either use the committed split manifests for the published experiments, or regenerate splits explicitly for a new preprocessing run:
+For training reproduction (unlike the demo), obtain the full dataset including training and validation images. Use the committed split manifests for the published experiments. The full-dataset downloader is `scripts/download_crisismmd_hf.py`; verify that all image paths referenced by the manifests exist before caching features. If you instead wish to regenerate splits for a new preprocessing run, run:
 
 ```bash
 python scripts/prepare_data.py --raw_dir data/raw/CrisisMMD_v2.0
@@ -339,6 +372,8 @@ disaster-response-vlm/
 │   └── features/               # Cached training features (gitignored)
 ├── scripts/
 │   ├── download_crisismmd_hf.py
+│   ├── download_test_images.py
+│   ├── verify_inference.py
 │   ├── prepare_data.py
 │   ├── cache_features.py
 │   ├── run_experiments.py
@@ -366,5 +401,4 @@ disaster-response-vlm/
 - Paired-image Recall@K does not capture all semantically relevant images.
 - Domain adaptation may weaken general-purpose retrieval, especially for certain maps, satellite images and forecasting graphics.
 
-Future work could include event-held-out evaluation, human relevance judgments, more robust contrastive objectives and alternative parameter-efficient adaptation methods.
-
+In addition to the targeted improvements discussed in Section 6, event-held-out evaluation could test generalization to entirely unseen disasters. Retrieved content should be verified by human analysts; the prototype is not an autonomous emergency-response system.
